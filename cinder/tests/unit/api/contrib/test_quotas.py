@@ -146,6 +146,101 @@ class QuotaSetsControllerTest(QuotaSetsControllerTestBase):
         self.controller._get_quotas.assert_called_with(
             self.req.environ['cinder.context'], fake.PROJECT_ID, False)
 
+    @mock.patch('cinder.volume.volume_types.get_all_types')
+    def test_show_non_admin_filters_inaccessible_volume_type_quotas(
+            self, mock_get_all_types):
+        self.req.environ['cinder.context'].is_admin = False
+        self.req.environ['cinder.context'].user_id = fake.USER_ID
+        self.req.environ['cinder.context'].project_id = fake.PROJECT_ID
+        self.req.environ['cinder.context'].roles = ['member', 'reader']
+        self.controller._get_quotas = mock.Mock(return_value={
+            'volumes': 10,
+            'gigabytes': 1000,
+            'volumes_gold': 3,
+            'gigabytes_gold': 300,
+            'snapshots_gold': 30,
+            'volumes_silver': 5,
+            'gigabytes_silver': 500,
+            'snapshots_silver': 50,
+        })
+        mock_get_all_types.return_value = {
+            'gold': {'name': 'gold'},
+        }
+
+        result = self.controller.show(self.req, fake.PROJECT_ID)
+
+        self.assertDictEqual({
+            'quota_set': {
+                'id': fake.PROJECT_ID,
+                'volumes': 10,
+                'gigabytes': 1000,
+                'volumes_gold': 3,
+                'gigabytes_gold': 300,
+                'snapshots_gold': 30,
+            }
+        }, result)
+        mock_get_all_types.assert_called_once_with(
+            self.req.environ['cinder.context'])
+
+    @mock.patch('cinder.volume.volume_types.get_all_types')
+    def test_defaults_non_admin_filters_inaccessible_volume_type_quotas(
+            self, mock_get_all_types):
+        self.req.environ['cinder.context'].is_admin = False
+        self.req.environ['cinder.context'].user_id = fake.USER_ID
+        self.req.environ['cinder.context'].project_id = fake.PROJECT_ID
+        self.req.environ['cinder.context'].roles = ['member', 'reader']
+        mock_get_all_types.return_value = {
+            'gold': {'name': 'gold'},
+        }
+
+        with mock.patch.object(quotas.QUOTAS, 'get_defaults',
+                               return_value={
+                                   'volumes': 10,
+                                   'gigabytes': 1000,
+                                   'volumes_gold': 3,
+                                   'gigabytes_gold': 300,
+                                   'snapshots_gold': 30,
+                                   'volumes_silver': 5,
+                                   'gigabytes_silver': 500,
+                                   'snapshots_silver': 50,
+                               }), \
+                mock.patch.object(quotas.GROUP_QUOTAS, 'get_defaults',
+                                  return_value={}):
+            result = self.controller.defaults(self.req, fake.PROJECT_ID)
+
+        self.assertDictEqual({
+            'quota_set': {
+                'id': fake.PROJECT_ID,
+                'volumes': 10,
+                'gigabytes': 1000,
+                'volumes_gold': 3,
+                'gigabytes_gold': 300,
+                'snapshots_gold': 30,
+            }
+        }, result)
+        mock_get_all_types.assert_called_once_with(
+            self.req.environ['cinder.context'])
+
+    @mock.patch('cinder.volume.volume_types.get_all_types')
+    def test_show_admin_keeps_all_volume_type_quotas(self, mock_get_all_types):
+        self.controller._get_quotas = mock.Mock(return_value={
+            'volumes': 10,
+            'volumes_gold': 3,
+            'volumes_silver': 5,
+        })
+
+        result = self.controller.show(self.req, fake.PROJECT_ID)
+
+        self.assertDictEqual({
+            'quota_set': {
+                'id': fake.PROJECT_ID,
+                'volumes': 10,
+                'volumes_gold': 3,
+                'volumes_silver': 5,
+            }
+        }, result)
+        mock_get_all_types.assert_not_called()
+
     def test_show_with_invalid_usage_param(self):
         self.req.params = {'usage': 'InvalidBool'}
         self.assertRaises(exception.InvalidParameterValue,

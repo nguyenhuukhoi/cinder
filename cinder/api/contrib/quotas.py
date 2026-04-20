@@ -25,10 +25,12 @@ from cinder.i18n import _
 from cinder.policies import quotas as policy
 from cinder import quota
 from cinder import utils
+from cinder.volume import volume_types
 
 QUOTAS = quota.QUOTAS
 GROUP_QUOTAS = quota.GROUP_QUOTAS
 NON_QUOTA_KEYS = quota.NON_QUOTA_KEYS
+VOLUME_TYPE_QUOTA_PREFIXES = ('gigabytes_', 'snapshots_', 'volumes_')
 
 
 class QuotaSetsController(wsgi.Controller):
@@ -66,6 +68,22 @@ class QuotaSetsController(wsgi.Controller):
         else:
             return {k: v['limit'] for k, v in values.items()}
 
+    def _filter_volume_type_quotas(self, context, quota_set):
+        if context.is_admin:
+            return quota_set
+
+        accessible_types = set(volume_types.get_all_types(context))
+        return {
+            key: value for key, value in quota_set.items()
+            if self._include_quota_key(key, accessible_types)
+        }
+
+    def _include_quota_key(self, key, accessible_types):
+        for prefix in VOLUME_TYPE_QUOTA_PREFIXES:
+            if key.startswith(prefix):
+                return key[len(prefix):] in accessible_types
+        return True
+
     def show(self, req, id):
         """Show quota for a particular tenant
 
@@ -84,6 +102,7 @@ class QuotaSetsController(wsgi.Controller):
             usage = False
 
         quotas = self._get_quotas(context, target_project_id, usage)
+        quotas = self._filter_volume_type_quotas(context, quotas)
         return self._format_quota_set(target_project_id, quotas)
 
     @validation.schema(schema.update)
@@ -148,6 +167,7 @@ class QuotaSetsController(wsgi.Controller):
         defaults = QUOTAS.get_defaults(context, project_id=id)
         group_defaults = GROUP_QUOTAS.get_defaults(context, project_id=id)
         defaults.update(group_defaults)
+        defaults = self._filter_volume_type_quotas(context, defaults)
         return self._format_quota_set(id, defaults)
 
     def delete(self, req, id):
